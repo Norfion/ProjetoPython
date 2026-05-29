@@ -1,15 +1,15 @@
 import customtkinter as ctk
+import os
 from tkinter import messagebox
-from modules.books import cadastrar_livro, listar_livros_usuario, excluir_livro, salvar_ou_atualizar_progresso, importar_dados_da_web
-from util.files import converter_livros_para_json, salvar_json_em_zip
+from modules.books import *
+from util.files import *
 from config import NOME_APLICATIVO, COR_SUCESSO, COR_ERRO, AUTORES
 
-
 class MenuPrincipalApp(ctk.CTk):
-    def __init__(self, usuario_id, usuario):
+    def __init__(self, id_usuario, usuario):
         super().__init__()
         
-        self.usuario_id = usuario_id
+        self.id_usuario = id_usuario
         self.usuario = usuario
 
         self.title(NOME_APLICATIVO)
@@ -160,16 +160,17 @@ class MenuPrincipalApp(ctk.CTk):
 
         lbl_titulo = ctk.CTkLabel(master_scroll_frame, text="Minha Biblioteca", font=("Helvetica", 22, "bold"))
         lbl_titulo.pack(pady=(15, 10))
+    
+
+        sucesso, livros, mensagem = listar_livros_usuario(self.id_usuario)
         
-        sucesso, livros, mensagem = listar_livros_usuario(self.usuario_id)
-        
-        if not sucesso:
+        if sucesso and livros == []:
             lbl_vazio = ctk.CTkLabel(
                 master_scroll_frame, 
                 text="Nenhum livro registrado ainda.", 
                 font=("Helvetica", 14, "italic")
             )
-            lbl_vazio.pack(pady=(50, 10))
+            lbl_vazio.pack(fill="x", pady=(50, 10))
             
             btn_Ir_cadastrar = ctk.CTkButton(
                 master_scroll_frame, 
@@ -273,10 +274,134 @@ class MenuPrincipalApp(ctk.CTk):
 
     def acao_dashboard(self):
         self.limpar_painel_central()
-        lbl_breve = ctk.CTkLabel(
-            self.conteudo_frame, text="📊 Gráficos e Estatísticas de Progresso\n(Será implementada no Passo 6!)", font=ctk.CTkFont(size=18)
-        )
-        lbl_breve.pack(pady=100)
+
+        lbl_titulo = ctk.CTkLabel(self.conteudo_frame, text="📊 Meu Dashboard de Leitura", font=("Helvetica", 24, "bold"))
+        lbl_titulo.pack(pady=(20, 5))
+        
+        lbl_subtitulo = ctk.CTkLabel(self.conteudo_frame, text="Acompanhe o seu desempenho e metas literárias", font=("Helvetica", 14), text_color="gray")
+        lbl_subtitulo.pack(pady=(0, 20))
+
+        scroll_frame = ctk.CTkScrollableFrame(self.conteudo_frame, width=560, height=400, fg_color="transparent")
+        scroll_frame.pack(pady=10, padx=10, fill="both", expand=True)
+
+        try:
+            sucesso, livros, mensagem = listar_livros_usuario(self.id_usuario)
+
+            if not sucesso:
+                lbl_erro = ctk.CTkLabel(
+                    scroll_frame, 
+                    text=f"Não foi possível carregar os dados.\nDetalhe do erro: {mensagem}", 
+                    text_color="#ef4444", 
+                    font=("Helvetica", 13, "bold")
+                )
+                lbl_erro.pack(pady=60)
+                return
+
+            if not livros:
+                lbl_vazio = ctk.CTkLabel(
+                    scroll_frame, 
+                    text="Nenhum dado encontrado.\nCadastre livros na sua biblioteca para ativar o painel!", 
+                    font=("Helvetica", 14, "italic"),
+                    text_color="gray"
+                )
+                lbl_vazio.pack(pady=80)
+                return
+
+            total_livros = len(livros)
+            total_paginas = 0
+            paginas_lidas = 0
+            livros_concluidos = 0
+            soma_notas = 0
+            qtd_notas = 0
+            percentual_livros_concluidos = 0.0
+
+            for livro in livros:
+                if livro['origem'] == 'usuario':
+                    t_pag = int(livro['total_paginas'] or 0)
+                    p_lid = int(livro['paginas_lidas'] or 0)
+                    nota = livro['nota']
+
+                    # Incrementa contadores globais
+                    total_paginas += t_pag
+                    paginas_lidas += p_lid
+
+                    # Verifica se o livro está finalizado
+                    if (p_lid >= t_pag):
+                        livros_concluidos += 1
+
+                    # Filtra e calcula avaliações válidas
+                    if nota is not None:
+                        soma_notas += float(nota)
+                        qtd_notas += 1
+
+            progresso_geral = (paginas_lidas / total_paginas) if total_paginas > 0 else 0
+            porcentagem_geral = progresso_geral * 100
+            media_notas = (soma_notas / qtd_notas) if qtd_notas > 0 else 0.0
+            percentual_livros_concluidos  = (livros_concluidos / total_livros) * 100 if total_livros > 0 else 0.0
+            
+        except Exception as e:
+            lbl_erro = ctk.CTkLabel(
+                scroll_frame, 
+                text=f"Erro ao processar os dados para o dashboard.\nDetalhe do erro: {e}", 
+                text_color="#ef4444", 
+                font=("Helvetica", 13, "bold")
+            )
+            lbl_erro.pack(pady=60)
+        
+        # 1. Bloco de Progresso Geral (Barra Maciça)
+        card_progresso = ctk.CTkFrame(scroll_frame, fg_color=("#EAEAEA", "#2B2B2B"), corner_radius=10)
+        card_progresso.pack(fill="x", pady=10, padx=5)
+        
+        lbl_prog_titulo = ctk.CTkLabel(card_progresso, text="Seu Progresso Global de Leitura", font=("Helvetica", 15, "bold"))
+        lbl_prog_titulo.pack(pady=(15, 5))
+        
+        # Define a cor verde padrão estável (#22c55e) para a barra
+        barra_progresso = ctk.CTkProgressBar(card_progresso, width=420, height=14, progress_color="#22c55e")
+        barra_progresso.pack(pady=10)
+        barra_progresso.set(progresso_geral)
+        
+        lbl_prog_status = ctk.CTkLabel(card_progresso, text=f"{paginas_lidas} de {total_paginas} páginas devoradas ({porcentagem_geral:.1f}%)", font=("Helvetica", 12))
+        lbl_prog_status.pack(pady=(0, 15))
+
+        # Matriz (Grid) para disposição dos mini cards lado a lado
+        cards_grid = ctk.CTkFrame(scroll_frame, fg_color="transparent")
+        cards_grid.pack(fill="x", pady=10)
+        cards_grid.grid_columnconfigure((0, 1, 2), weight=1)
+
+        # Card Indicador 2: Volume de Acervo
+        card_obras = ctk.CTkFrame(cards_grid, fg_color=("#EAEAEA", "#2B2B2B"), corner_radius=10)
+        card_obras.grid(row=0, column=0, padx=5, sticky="nsew")
+        ctk.CTkLabel(card_obras, text="📚 Seu Acervo", font=("Helvetica", 13, "bold")).pack(pady=(12, 0))
+        ctk.CTkLabel(card_obras, text=f"{total_livros}", font=("Helvetica", 26, "bold"), text_color="#3b82f6").pack(pady=(5, 12))
+
+        # Card Indicador 3: Metas Cumpridas
+        card_concluidos = ctk.CTkFrame(cards_grid, fg_color=("#EAEAEA", "#2B2B2B"), corner_radius=10)
+        card_concluidos.grid(row=0, column=1, padx=5, sticky="nsew")
+
+        ctk.CTkLabel(card_concluidos, text="🏆 Concluídos", font=("Helvetica", 13, "bold")).pack(pady=(12, 0))
+
+        valores_frame = ctk.CTkFrame(card_concluidos, fg_color="transparent")
+        valores_frame.pack(pady=(5, 12))
+
+        ctk.CTkLabel(
+            valores_frame, 
+            text=f"{livros_concluidos}", 
+            font=("Helvetica", 26, "bold"), 
+            text_color="#22c55e"
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            valores_frame, 
+            text=f" ({percentual_livros_concluidos:.1f}%)", 
+            font=("Helvetica", 12, "bold"), 
+            text_color="#22c55e"
+        ).pack(side="left", anchor="s", pady=(0, 0)) 
+
+        # Card Indicador 4: Critério de Avaliação Médio
+        card_notas = ctk.CTkFrame(cards_grid, fg_color=("#EAEAEA", "#2B2B2B"), corner_radius=10)
+        card_notas.grid(row=0, column=2, padx=5, sticky="nsew")
+        ctk.CTkLabel(card_notas, text="⭐ Nota Média", font=("Helvetica", 13, "bold")).pack(pady=(12, 0))
+        ctk.CTkLabel(card_notas, text=f"{media_notas:.1f}", font=("Helvetica", 26, "bold"), text_color="#eab308").pack(pady=(5, 12))
 
     def confirmar_saida(self):
         resposta = messagebox.askyesno(NOME_APLICATIVO, "Deseja realmente sair do sistema?")
@@ -321,7 +446,7 @@ class MenuPrincipalApp(ctk.CTk):
         self.btn_salvar_livro.pack(pady=15) 
     
     def acao_exportar_livros(self):
-        sucesso, livros, mensagem = listar_livros_usuario(self.usuario_id)
+        sucesso, livros, mensagem = listar_livros_usuario(self.id_usuario)
 
         if not sucesso:
             messagebox.showerror(NOME_APLICATIVO, mensagem)
@@ -333,25 +458,77 @@ class MenuPrincipalApp(ctk.CTk):
             return
 
         sucesso, mensagem = salvar_json_em_zip(conteudo_json, self.usuario)
-        messagebox.showinfo(NOME_APLICATIVO, mensagem)
-    
-    def acao_importar_livros(self):
-        dialog = ctk.CTkInputDialog(
-            text="Digite o endereço web (URL) do arquivo JSON de livros:", 
-            title="📥 Importar Livros da Web"
-        )
-        url = dialog.get_input()
-
-        if not url or url.strip() == "":
-            return
-
-        sucesso, mensagem = importar_dados_da_web(url, self.usuario_id)
-
         if sucesso:
             messagebox.showinfo(NOME_APLICATIVO, mensagem)
-            self.acao_meus_livros() 
-        else:
-            messagebox.showerror(NOME_APLICATIVO, mensagem)
+    
+
+    def acao_importar_livros(self):
+        janela_importar = ctk.CTkToplevel(self)
+        janela_importar.title(NOME_APLICATIVO)
+        janela_importar.geometry("420x260")
+        
+        janela_importar.lift()
+        janela_importar.attributes("-topmost", True)
+        janela_importar.resizable(False, False)
+
+        lbl_web = ctk.CTkLabel(
+            janela_importar, 
+            text="Endereço Web (URL) do JSON", 
+            font=("Arial", 12, "bold")
+        )
+        lbl_web.pack(pady=(20, 5))
+
+        txt_url = ctk.CTkEntry(
+            janela_importar, 
+            placeholder_text="https://exemplo.com/livros.json", 
+            width=360
+        )
+        txt_url.pack(pady=5)
+
+        btn_importar_web = ctk.CTkButton(
+            janela_importar, 
+            text="Importar JSON", 
+            command=lambda: executar_importacao("web")
+        )
+        btn_importar_web.pack(pady=5)
+
+        lbl_divisor = ctk.CTkLabel(janela_importar, text="— OU —", font=("Arial", 10, "italic"))
+        lbl_divisor.pack(pady=10)
+
+        btn_importar_local = ctk.CTkButton(
+            janela_importar, 
+            text="📂 Procurar Arquivo JSON Local", 
+            fg_color="#2c3e50", 
+            hover_color="#34495e", 
+            command=lambda: executar_importacao("local")
+        )
+        btn_importar_local.pack(pady=5)
+
+        def executar_importacao(tipo):
+            nome_arquivo = None
+
+            if tipo == "web":
+                url = txt_url.get().strip()
+                
+                sucesso, dados, mensagem = pegar_JSON_via_web(url)
+
+                nome_arquivo = "importacao_web"
+            elif tipo == "local":
+                sucesso, dados, mensagem = pegar_JSON_via_diretorio(None)
+
+            if sucesso:
+                if tipo == "local":
+                    nome_arquivo = mensagem[mensagem.find("[") + 1 : mensagem.find("]")] or "importacao_local"
+                
+                sucesso, mensagem = importar_livros(self.id_usuario, nome_arquivo, dados)
+                
+                if sucesso:
+                    messagebox.showinfo(NOME_APLICATIVO, mensagem)
+                    janela_importar.destroy() 
+                    self.acao_meus_livros()    
+
+            if not sucesso and "cancelada pelo usuário" not in mensagem.lower():
+                messagebox.showerror(NOME_APLICATIVO, mensagem)
 
     def executar_cadastro_livro(self):
         titulo = self.txt_titulo_livro.get()
@@ -359,7 +536,7 @@ class MenuPrincipalApp(ctk.CTk):
         genero = self.txt_genero_livro.get()
         total_paginas = self.txt_total_paginas_cad.get()
 
-        sucesso, mensagem = cadastrar_livro(titulo, autor, genero, self.usuario_id, total_paginas)
+        sucesso, mensagem = cadastrar_livro(titulo, autor, genero, self.id_usuario, total_paginas)
 
         if sucesso:
             self.lbl_feedback_livro.configure(text=mensagem, text_color=COR_SUCESSO)
@@ -441,10 +618,10 @@ class MenuPrincipalApp(ctk.CTk):
         else:
             self.lbl_feedback_progresso.configure(text=mensagem, text_color=COR_ERRO)
 
-    def executar_exclusao_livro(self, livro_id):
+    def executar_exclusao_livro(self, id_livro):
         resposta = messagebox.askyesno(NOME_APLICATIVO, "Tem certeza que deseja excluir este livro?")
         if resposta:
-            sucesso, mensagem = excluir_livro(livro_id)
+            sucesso, mensagem = excluir_livro(id_livro)
             if sucesso:
                 self.acao_meus_livros()
             else:

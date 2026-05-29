@@ -23,7 +23,7 @@ def cadastrar_usuario(usuario, senha):
     try:
         cursor = conn.cursor()
 
-        cursor.execute("SELECT id FROM usuarios WHERE usuario = %s", (usuario,))
+        cursor.execute("SELECT id_usuario FROM usuarios WHERE usuario = %s", (usuario,))
         if cursor.fetchone():
             return False, "Este nome de usuário já está em uso!"
             
@@ -53,7 +53,7 @@ def verificar_login(usuario, senha):
         
         senha_criptografada = hash_senha(senha)
         
-        query = "SELECT id FROM usuarios WHERE usuario = %s AND senha = %s"
+        query = "SELECT id_usuario FROM usuarios WHERE usuario = %s AND senha = %s"
         cursor.execute(query, (usuario, senha_criptografada))
         result = cursor.fetchone()
         

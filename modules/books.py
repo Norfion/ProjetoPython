@@ -1,9 +1,10 @@
 import mysql.connector
-import requests
 from mysql.connector import Error
 from database.connection import get_connection 
+from tkinter import filedialog
 
-def cadastrar_livro(titulo, autor, genero, usuario_id, total_paginas):
+
+def cadastrar_livro(titulo, autor, genero, id_usuario, total_paginas):
     if not titulo and not autor and not genero and not total_paginas:
         return False, "Preencha todos os campos do livro."
 
@@ -33,14 +34,14 @@ def cadastrar_livro(titulo, autor, genero, usuario_id, total_paginas):
     
     try:
         sql = "SELECT * FROM livros WHERE titulo = %s AND id_usuario = %s AND autor = %s AND genero = %s"
-        cursor.execute(sql, (titulo, usuario_id, autor, genero))
+        cursor.execute(sql, (titulo, id_usuario, autor, genero))
         resultado = cursor.fetchone()
         if resultado:
             cursor.fetchall()  # Consome quaisquer resultados restantes para evitar erros
             return False, "Livro já cadastrado."
 
         sql = "INSERT INTO livros (titulo, autor, genero, id_usuario, total_paginas) VALUES (%s, %s, %s, %s, %s)"
-        valores = (titulo, autor, genero, usuario_id, total_paginas)
+        valores = (titulo, autor, genero, id_usuario, total_paginas)
         cursor.execute(sql, valores)
         conexao.commit()
 
@@ -59,41 +60,45 @@ def listar_livros_usuario(id_usuario):
     
     conn = get_connection()
     if not conn:
-        return False, [], "Não foi possível conectar ao banco de dados."
+        return False, None, "Não foi possível conectar ao banco de dados."
         
     try:
         cursor = conn.cursor(dictionary=True)
 
         sql = """
             SELECT 
-                l.id AS id_livro, l.titulo, l.autor, l.genero, l.total_paginas,
+                l.id_livro, l.titulo, l.autor, l.genero, l.total_paginas,
                 p.paginas_lidas, p.nota, p.comentario, l.origem, u.usuario
             FROM livros l
-            LEFT JOIN progresso p ON l.id = p.id_livro
-            LEFT JOIN Usuarios u ON l.id_usuario = u.id
+            LEFT JOIN progresso p ON l.id_livro = p.id_livro
+            LEFT JOIN Usuarios u ON l.id_usuario = u.id_usuario
             WHERE l.id_usuario = %s
         """
         
         cursor.execute(sql, (id_usuario,))
         livros = cursor.fetchall()
+
+        if not livros:
+            return True, [], "Nenhum livro registrado ainda."
+
         return True, livros, "Livros listados com sucesso!"
         
     except Error as e:
-        return False, [], f"Erro ao listar livros: {e}"
+        return False, None, f"Erro ao listar livros: {e}"
     finally:
         if conn and conn.is_connected():
             cursor.close()
             conn.close()
 
-def excluir_livro(livro_id):
+def excluir_livro(id_livro):
     conexao = get_connection()
     if not conexao:
         return False, "Não foi possível conectar ao banco de dados."
     
     cursor = conexao.cursor()
     try:
-        sql = "DELETE FROM livros WHERE id = %s"
-        cursor.execute(sql, (livro_id,))
+        sql = "DELETE FROM livros WHERE id_livro = %s"
+        cursor.execute(sql, (id_livro,))
         conexao.commit()
         return True, "Livro excluido com sucesso!"
     except Error as erro:
@@ -102,7 +107,7 @@ def excluir_livro(livro_id):
         cursor.close()
         conexao.close()
 
-def salvar_ou_atualizar_progresso(livro_id, paginas_lidas, nota, comentario):
+def salvar_ou_atualizar_progresso(id_livro, paginas_lidas, nota, comentario):
     conexao = get_connection()
     if not conexao:
         return False, "Não foi possível conectar ao banco de dados."
@@ -115,8 +120,8 @@ def salvar_ou_atualizar_progresso(livro_id, paginas_lidas, nota, comentario):
     
     cursor = conexao.cursor()
     try:
-        sql = "SELECT total_paginas FROM livros WHERE id = %s"
-        cursor.execute(sql, (livro_id,))
+        sql = "SELECT total_paginas FROM livros WHERE id_livro = %s"
+        cursor.execute(sql, (id_livro,))
         resultado = cursor.fetchone()
         if not resultado:
             return False, "Livro não encontrado."
@@ -134,7 +139,7 @@ def salvar_ou_atualizar_progresso(livro_id, paginas_lidas, nota, comentario):
                 nota = VALUES(nota),
                 comentario = VALUES(comentario)
         """
-        valores = (livro_id, paginas_lidas, nota, comentario)
+        valores = (id_livro, paginas_lidas, nota, comentario)
         cursor.execute(sql, valores)
         conexao.commit()
         return True, "Progresso atualizado com sucesso!"
@@ -144,15 +149,16 @@ def salvar_ou_atualizar_progresso(livro_id, paginas_lidas, nota, comentario):
         cursor.close()
         conexao.close()
 
-def importar_dados_da_web(url, id_usuario):
-    try:
-        response = requests.get(url)
-        response.raise_for_status() 
-        dados_importados = response.json()
-    except requests.exceptions.RequestException as e:
-        return False, f"Erro ao acessar o endereço web: {e}"
-    except ValueError:
-        return False, "O arquivo baixado não está em um formato JSON válido."
+def importar_livros(id_usuario, nome_arquivo, dados_importados):
+
+    if nome_arquivo is None or nome_arquivo.strip() == "":
+        return False, "Nome do arquivo não informado."
+
+    if id_usuario is None:
+        return False, "ID do usuário não informado."
+
+    if dados_importados is None:
+        return False, "Nenhum dado válido para importação."
 
     conn = get_connection()
     if not conn:
@@ -160,15 +166,19 @@ def importar_dados_da_web(url, id_usuario):
 
     try:
         cursor = conn.cursor()
-        
-        nome_arquivo = url.split("/")[-1] or "importacao_web.json"
+
+        cursor.execute("SELECT id_usuario FROM usuarios WHERE id_usuario = %s", [id_usuario])
+        resultado = cursor.fetchone()
+
+        if not resultado:
+            return False, "Este usuário não existe!"
 
         sql_importacao = """
             INSERT INTO importacao (nome_arquivo, id_usuario) 
             VALUES (%s, %s)
         """
         cursor.execute(sql_importacao, (nome_arquivo, id_usuario))
-        id_importacao_gerado = cursor.lastrowid # Recupera o ID gerado
+        id_importacao_gerado = cursor.lastrowid
 
         for item in dados_importados:
             sql_livro = """
@@ -191,11 +201,11 @@ def importar_dados_da_web(url, id_usuario):
             cursor.execute(sql_detalhes, (id_importacao_gerado, id_livro_gerado))
 
         conn.commit()
-        return True, f"Importação concluída! {len(dados_importados)} livros adicionados."
+        return True, f"Importação concluída!\n\n {len(dados_importados)} livros foram adicionados à sua biblioteca compartilhada."
 
     except Error as e:
         conn.rollback() 
-        return False, f"Erro no banco de dados durante a importação: {e}"
+        return False, f"Erro na importação: {e}"
     finally:
         if conn and conn.is_connected():
             cursor.close()
